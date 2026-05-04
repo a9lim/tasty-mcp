@@ -1,0 +1,81 @@
+# tasty-mcp example configuration.
+#
+# Default location: ~/.config/tasty-mcp/config.toml (mode 0600).
+# Run `tasty init` to generate this interactively — easier than hand-editing.
+
+[broker]
+# 'sandbox' or 'live'. Baked at init time — switching environments
+# requires re-running `tasty init`. Sandbox uses
+# api.cert.tastyworks.com (free, 15-min-delayed quotes); live trades
+# real money.
+env = "sandbox"
+
+# OAuth personal-grant credentials.
+#
+# Sandbox: mint at https://developer.tastytrade.com/ (free; separate
+# account from your main one).
+# Live: mint at my.tastytrade.com → Manage → API Access → OAuth Applications.
+#
+# Required scopes: read + trade + openid.
+client_secret = "..."
+refresh_token = "..."
+
+# The account number this server operates on. Sandbox uses the number
+# from developer.tastytrade.com; live uses your normal account number.
+# `tasty doctor` lists every visible account and points out mismatches.
+account_number = "..."
+
+# Free-form label that appears in logs.
+label = "gf experiment"
+
+
+[safety]
+# Master switch — write tools (buy/sell/cancel/modify) refuse until
+# this is true. Default false so a fresh config can't accidentally
+# place orders. Flip it after `tasty doctor` is happy.
+allow = false
+
+# Total potential max-loss across the account, in USD. The safety
+# layer refuses any order whose acceptance would push the rolling sum
+# past this number. Closing orders (which reduce exposure) are always
+# allowed even when current usage is at or above the cap.
+max_loss = 100
+
+# Required = true to set max_loss > 100. Friction by design — raising
+# the cap should be deliberate.
+i_understand_and_consent = false
+
+# For market orders: max-loss = current_ask × qty × (1 + market_order_buffer).
+# 1% default — covers normal slippage on liquid names.
+market_order_buffer = 0.01
+
+# For stop / stop-limit orders: max-loss = stop_price × qty × (1 + stop_order_buffer).
+# 2% default — covers the "stop fills worse than stop_price" worst case.
+stop_order_buffer = 0.02
+
+# Rate-limit bucket for write tools. Default: burst of 20 calls then
+# 1 per minute steady-state.
+bucket_capacity = 20
+refill_seconds = 60
+
+# Log a warn-level event when the rolling max-loss usage crosses this
+# percent of the cap. Doesn't refuse anything — informational only.
+warn_threshold_max_loss_used = 75
+
+
+[tool]
+# Optional operator-authored preamble prepended to every tool description.
+# Useful for telling the LLM what the account is for. Empty = no preamble.
+purpose = ""
+
+
+# Optional — uncomment to enable.
+#
+# [notify]
+# kind = "discord"            # or "imessage"
+# # For discord: a webhook URL.
+# # For imessage: a phone or Apple ID handle.
+# chat_id = "https://discord.com/api/webhooks/..."
+# # Events to notify on. Valid: filled, placed, rejected, cap_refused,
+# # modified, cancelled, rate_limited.
+# on = ["filled", "rejected", "cap_refused"]
