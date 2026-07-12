@@ -12,8 +12,8 @@ is rejected on review.
 After any nontrivial safety edit, run:
 
 ```sh
-uv run pytest tests/test_safety.py tests/test_loss.py
-uv run python -m tasty.dry_run
+python -m pytest tests/test_safety.py tests/test_loss.py
+python -m tasty.dry_run
 ```
 
 `dry-run` exits nonzero on any safety invariant violation.

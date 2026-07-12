@@ -38,7 +38,7 @@ down on bad decisions.
 ## Install
 
 ```sh
-uv tool install tasty-mcp
+python -m pip install tasty-mcp
 tasty init                  # interactive setup wizard
 tasty doctor                # verify credentials reach your account
 tasty install claude-code   # auto-install into your MCP client
@@ -54,8 +54,8 @@ From source:
 ```sh
 git clone https://github.com/a9lim/tasty-mcp
 cd tasty-mcp
-uv sync --extra dev
-uv run tasty init
+python -m pip install -e ".[dev]"
+tasty init
 ```
 
 ## Credentials
@@ -103,10 +103,10 @@ See [`CLAUDE.md`](CLAUDE.md) for the architecture deep-dive.
 ## Testing
 
 ```sh
-uv run pytest                      # full suite
-uv run pyright src/tasty           # strict type-check
-uv run ruff check src/tasty tests  # lint
-uv run python -m tasty.dry_run     # safety invariants e2e against MockBroker
+python -m pytest                      # full suite
+pyright src/tasty           # strict type-check
+ruff check src/tasty tests  # lint
+python -m tasty.dry_run     # safety invariants e2e against MockBroker
 ```
 
 ## License

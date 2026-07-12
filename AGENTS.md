@@ -233,12 +233,12 @@ broken-wing condors, custom 3+5+ leg structures.
 ## Testing
 
 ```sh
-uv run pytest                           # full suite
-uv run pytest tests/test_safety.py      # safety spec
-uv run pytest tests/test_loss.py        # max-loss math per shape
-uv run pyright                          # strict on src/tasty
-uv run ruff check
-uv run python -m tasty.dry_run          # safety invariants e2e against MockBroker
+python -m pytest                           # full suite
+python -m pytest tests/test_safety.py      # safety spec
+python -m pytest tests/test_loss.py        # max-loss math per shape
+pyright                          # strict on src/tasty
+ruff check
+python -m tasty.dry_run          # safety invariants e2e against MockBroker
 ```
 
 `dry_run` exits nonzero on any safety invariant violation. Run it after
