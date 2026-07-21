@@ -35,6 +35,12 @@ from tastytrade.instruments import (
     Option,
     Warrant,
 )
+from tastytrade.order import (
+    NewOrder,
+    OrderAction,
+    OrderTimeInForce,
+    OrderType,
+)
 from tastytrade.utils import TastytradeError
 
 from tasty.api.base import (
@@ -50,6 +56,23 @@ from tasty.api.base import (
     TastyBroker,
     WorkingOrder,
 )
+from tasty.loss import CandidateOrder
+
+# Map our normalized action strings → SDK enum. Used when translating a
+# ``CandidateOrder`` into an SDK ``NewOrder`` for preview / place.
+_ACTION_MAP: dict[str, OrderAction] = {
+    "BUY_TO_OPEN": OrderAction.BUY_TO_OPEN,
+    "SELL_TO_OPEN": OrderAction.SELL_TO_OPEN,
+    "BUY_TO_CLOSE": OrderAction.BUY_TO_CLOSE,
+    "SELL_TO_CLOSE": OrderAction.SELL_TO_CLOSE,
+}
+
+_ORDER_TYPE_MAP: dict[str, OrderType] = {
+    "LIMIT": OrderType.LIMIT,
+    "MARKET": OrderType.MARKET,
+    "STOP": OrderType.STOP,
+    "STOP_LIMIT": OrderType.STOP_LIMIT,
+}
 
 # Live order statuses that mean "still working" — same set as
 # tasty-bot/bot/broker.py:161.
@@ -393,8 +416,9 @@ class TastytradeBroker(TastyBroker):
     async def preview_order(self, new_order: Any) -> OrderPreview:
         session = self._require_session()
         account = self._require_account()
+        sdk_order = await self._to_sdk_new_order(new_order)
         try:
-            preview = await account.place_order(session, new_order, dry_run=True)
+            preview = await account.place_order(session, sdk_order, dry_run=True)
         except TastytradeError as e:
             raise _translate_error(e) from e
         bp = _decimal(
@@ -416,11 +440,83 @@ class TastytradeBroker(TastyBroker):
     async def place_order(self, new_order: Any) -> WorkingOrder:
         session = self._require_session()
         account = self._require_account()
+        sdk_order = await self._to_sdk_new_order(new_order)
         try:
-            resp = await account.place_order(session, new_order, dry_run=False)
+            resp = await account.place_order(session, sdk_order, dry_run=False)
         except TastytradeError as e:
             raise _translate_error(e) from e
         return _translate_order(getattr(resp, "order", resp))
+
+    async def _to_sdk_new_order(self, candidate: Any) -> NewOrder:
+        """Translate a ``CandidateOrder`` (or pass-through ``NewOrder``) into the
+        SDK's pydantic ``NewOrder`` shape.
+
+        Sign convention flip: ``CandidateOrder.price`` is action-naive (the
+        magnitude the operator typed). The SDK uses positive=credit /
+        negative=debit, so BUY_* legs negate the user-supplied price and
+        SELL_* legs pass it through. Multi-leg uses ``CandidateOrder.price``
+        directly (loss.py's positive=debit convention) and flips once at
+        the boundary.
+        """
+        # Pass-through if the caller already built an SDK NewOrder (tests, or
+        # future callers that want to bypass the translator).
+        if isinstance(candidate, NewOrder):
+            return candidate
+        if not isinstance(candidate, CandidateOrder):
+            raise BrokerError(
+                f"_to_sdk_new_order: expected CandidateOrder, got {type(candidate).__name__}"
+            )
+
+        if candidate.legs:
+            legs_sdk: list[Any] = []
+            for leg in candidate.legs:
+                instrument = await self.lookup_instrument(
+                    instrument_type=leg.instrument_type,
+                    symbol=leg.symbol,
+                )
+                if not hasattr(instrument, "build_leg"):
+                    raise BrokerError(
+                        f"{leg.instrument_type} {leg.symbol!r}: not tradeable "
+                        "(no build_leg method on the SDK class)."
+                    )
+                action = _ACTION_MAP.get(leg.action)
+                if action is None:
+                    raise BrokerError(f"unknown action {leg.action!r} on multi-leg")
+                legs_sdk.append(instrument.build_leg(leg.quantity, action))
+            sdk_price = (
+                -candidate.price if candidate.price is not None else None
+            )
+        else:
+            instrument = await self.lookup_instrument(
+                instrument_type=candidate.instrument_type,
+                symbol=candidate.symbol,
+            )
+            if not hasattr(instrument, "build_leg"):
+                raise BrokerError(
+                    f"{candidate.instrument_type} {candidate.symbol!r}: not "
+                    "tradeable (no build_leg method on the SDK class)."
+                )
+            action = _ACTION_MAP.get(candidate.action)
+            if action is None:
+                raise BrokerError(f"unknown action {candidate.action!r}")
+            legs_sdk = [instrument.build_leg(candidate.quantity, action)]
+            # Single-leg: flip per action. BUY_* = debit (negative on SDK),
+            # SELL_* = credit (positive on SDK).
+            sdk_price = candidate.price
+            if sdk_price is not None and candidate.action.startswith("BUY"):
+                sdk_price = -sdk_price
+
+        sdk_order_type = _ORDER_TYPE_MAP.get(
+            candidate.order_type.upper(), OrderType.LIMIT
+        )
+
+        return NewOrder(
+            time_in_force=OrderTimeInForce.DAY,
+            order_type=sdk_order_type,
+            legs=legs_sdk,
+            price=sdk_price,
+            stop_trigger=candidate.stop_price,
+        )
 
     async def cancel_order(self, order_id: str) -> None:
         session = self._require_session()

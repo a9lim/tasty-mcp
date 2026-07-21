@@ -142,7 +142,12 @@ def _run_serve() -> int:
         )
         async with broker:
             mcp = build_server(broker=broker, state=state, purpose=cfg.tool.purpose)
-            mcp.run("stdio")
+            # NB: ``FastMCP.run("stdio")`` is the sync wrapper — it calls
+            # ``anyio.run(...)`` internally and blows up with "Already running
+            # asyncio in this thread" when invoked from inside ``asyncio.run``.
+            # We need the broker open as an async context manager *around* the
+            # serve loop, so call the async variant directly.
+            await mcp.run_stdio_async()
             return 0
 
     return asyncio.run(_serve())
